@@ -8,20 +8,34 @@ function Dashboard({ lang, onNav }) {
 
   const grand = selectors.grandTotal();
   const low = selectors.lowStock();
-  const today = "2026-06-06";
+  const today = new Date().toISOString().slice(0, 10);
+  const todayLabel = new Date().toLocaleDateString(lang === "th" ? "th-TH" : "en-US", { weekday: "short", year: "numeric", month: "short", day: "numeric" });
   const todayMoves = state.movements.filter((m) => m.ts.slice(0, 10) === today);
   const inToday = todayMoves.filter((m) => m.type === "INBOUND").reduce((a, m) => a + m.qty, 0);
   const outToday = todayMoves.filter((m) => m.type === "OUTBOUND").reduce((a, m) => a + m.qty, 0);
   const dmgToday = todayMoves.filter((m) => m.type === "DAMAGE").reduce((a, m) => a + m.qty, 0);
 
   const whBars = W.warehouses.map((w) => ({ w, total: selectors.totalForWarehouse(w.id) }));
-  const maxWh = Math.max(...whBars.map((b) => b.total));
+  const maxWh = Math.max(...whBars.map((b) => b.total), 1);
 
-  // size distribution
+  /* 14-day inbound/outbound trend คำนวณจากประวัติรายการจริง */
+  const trend14 = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(); d.setDate(d.getDate() - (13 - i));
+    const dayStr = d.toISOString().slice(0, 10);
+    const dayMoves = state.movements.filter((m) => m.ts.slice(0, 10) === dayStr);
+    return {
+      date: dayStr,
+      inb: dayMoves.filter((m) => m.type === "INBOUND").reduce((a, m) => a + m.qty, 0),
+      out: dayMoves.filter((m) => m.type === "OUTBOUND").reduce((a, m) => a + m.qty, 0),
+    };
+  });
+
+  // size distribution — จัดกลุ่มตามค่า size จริงของสินค้า (ไม่ผูกกับชุดไซส์ตายตัว)
   const sizeAgg = {};
-  W.products.forEach((p) => { sizeAgg[p.size] = (sizeAgg[p.size] || 0) + selectors.totalForProduct(p.id); });
-  const sizeColors = { NB: "oklch(0.7 0.12 200)", S: "oklch(0.62 0.13 175)", M: "oklch(0.6 0.13 155)", L: "oklch(0.6 0.13 130)", XL: "oklch(0.62 0.14 95)", XXL: "oklch(0.65 0.14 60)" };
-  const donutSegs = ["NB", "S", "M", "L", "XL", "XXL"].filter((s) => sizeAgg[s]).map((s) => ({ label: s, value: sizeAgg[s], color: sizeColors[s] }));
+  W.products.forEach((p) => { const key = p.size || T("Unspecified", "ไม่ระบุ"); sizeAgg[key] = (sizeAgg[key] || 0) + selectors.totalForProduct(p.id); });
+  const sizePalette = ["oklch(0.7 0.12 200)", "oklch(0.62 0.13 175)", "oklch(0.6 0.13 155)", "oklch(0.6 0.13 130)", "oklch(0.62 0.14 95)", "oklch(0.65 0.14 60)", "oklch(0.6 0.13 320)", "oklch(0.62 0.13 20)"];
+  const donutSegs = Object.entries(sizeAgg).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 8)
+    .map(([label, value], i) => ({ label, value, color: sizePalette[i % sizePalette.length] }));
 
   const recent = state.movements.slice(0, 7);
 
@@ -30,7 +44,7 @@ function Dashboard({ lang, onNav }) {
     React.createElement("div", { className: "page-head" },
       React.createElement("div", null,
         React.createElement("div", { className: "page-title" }, T("Operations Dashboard", "แดชบอร์ดการดำเนินงาน")),
-        React.createElement("div", { className: "page-sub" }, T("Real-time inventory across 5 warehouses · ", "ภาพรวมสต็อกแบบเรียลไทม์ 5 คลัง · ") + "Fri, 6 Jun 2026")),
+        React.createElement("div", { className: "page-sub" }, T(`Real-time inventory across ${W.warehouses.length} warehouses · `, `ภาพรวมสต็อกแบบเรียลไทม์ ${W.warehouses.length} คลัง · `) + todayLabel)),
       React.createElement("div", { className: "spacer" }),
       React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--ink-3)" } },
         React.createElement("div", { className: "pulse-dot" }),
@@ -39,8 +53,8 @@ function Dashboard({ lang, onNav }) {
     // KPI row
     React.createElement("div", { className: "grid", style: { gridTemplateColumns: "repeat(6, 1fr)", marginBottom: 16 } },
       React.createElement(KPI, { icon: "layers", iconBg: "var(--accent-soft)", iconColor: "var(--accent)", label: T("Total Stock", "สต็อกรวม"), value: grand, unit: T("ctn", "ลัง"), delta: "+2.4%", deltaDir: "up", foot: T("vs last week", "เทียบสัปดาห์ก่อน") }),
-      React.createElement(KPI, { icon: "box", iconBg: "var(--move-bg)", iconColor: "var(--move)", label: T("Active SKUs", "รายการสินค้า"), value: 30, animate: false, foot: T("1 category", "1 หมวดหมู่") }),
-      React.createElement(KPI, { icon: "warehouse", iconBg: "oklch(0.95 0.03 280)", iconColor: "oklch(0.55 0.13 280)", label: T("Warehouses", "คลังสินค้า"), value: 5, animate: false, foot: T("all online", "ออนไลน์ทั้งหมด") }),
+      React.createElement(KPI, { icon: "box", iconBg: "var(--move-bg)", iconColor: "var(--move)", label: T("Active SKUs", "รายการสินค้า"), value: W.products.length, animate: false, foot: T("1 category", "1 หมวดหมู่") }),
+      React.createElement(KPI, { icon: "warehouse", iconBg: "oklch(0.95 0.03 280)", iconColor: "oklch(0.55 0.13 280)", label: T("Warehouses", "คลังสินค้า"), value: W.warehouses.length, animate: false, foot: T("all online", "ออนไลน์ทั้งหมด") }),
       React.createElement(KPI, { icon: "inbound", iconBg: "var(--pos-bg)", iconColor: "var(--pos)", label: T("Inbound Today", "รับเข้าวันนี้"), value: inToday, unit: T("ctn", "ลัง"), delta: `${todayMoves.filter(m=>m.type==='INBOUND').length} ${T("GRNs","ใบ")}`, deltaDir: "up", foot: T("received", "รับแล้ว") }),
       React.createElement(KPI, { icon: "outbound", iconBg: "var(--neg-bg)", iconColor: "var(--neg)", label: T("Outbound Today", "จัดส่งวันนี้"), value: outToday, unit: T("ctn", "ลัง"), delta: `${todayMoves.filter(m=>m.type==='OUTBOUND').length} ${T("DOs","ใบ")}`, deltaDir: "down", foot: T("shipped", "ส่งแล้ว") }),
       React.createElement(KPI, { icon: "damage", iconBg: "var(--warn-bg)", iconColor: "oklch(0.6 0.14 70)", label: T("Low-stock Alerts", "แจ้งเตือนสต็อกต่ำ"), value: low.length, animate: false, foot: T("need reorder", "ต้องสั่งเพิ่ม") })
@@ -57,7 +71,7 @@ function Dashboard({ lang, onNav }) {
             React.createElement(Legend, { color: "var(--accent)", label: T("Inbound", "รับเข้า") }),
             React.createElement(Legend, { color: "var(--neg)", label: T("Outbound", "จัดส่ง") }))),
         React.createElement("div", { className: "card-pad" },
-          React.createElement(AreaChart, { data: W.trend, height: 168 }))),
+          React.createElement(AreaChart, { data: trend14, height: 168 }))),
       // size distribution
       React.createElement("div", { className: "card" },
         React.createElement("div", { className: "card-head" }, React.createElement("h3", null, T("Stock by Size", "สต็อกตามไซส์"))),
