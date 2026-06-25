@@ -29,20 +29,27 @@ function TransactionForm({ kind, lang, onNav }) {
   const W = window.WMS;
   const T = (en, th) => (lang === "th" ? th : en);
 
-  const [fromWh, setFromWh] = uState(kind === "INBOUND" ? "" : "WH-BKK");
-  const [toWh, setToWh] = uState(kind === "INBOUND" ? "WH-BKK" : (kind === "TRANSFER" ? "WH-CBI" : ""));
+  const defaultFromWh = () => kind === "INBOUND" ? "" : (window.WMS.warehouses[0]?.id || "");
+  const defaultToWh   = () => kind === "INBOUND" ? (window.WMS.warehouses[0]?.id || "") : (kind === "TRANSFER" ? (window.WMS.warehouses[1]?.id || "") : "");
+  const todayStr = () => new Date().toISOString().slice(0, 10);
+
+  const [fromWh, setFromWh] = uState(defaultFromWh);
+  const [toWh, setToWh] = uState(defaultToWh);
   const [partner, setPartner] = uState("");
   const [reason, setReason] = uState(0);
   const [operator, setOperator] = uState("");
   const [docRef, setDocRef] = uState("");
+  const [txDate, setTxDate] = uState(todayStr);
+  const [remark, setRemark] = uState("");
   const [lines, setLines] = uState([]);
   const [search, setSearch] = uState("");
   const [posted, setPosted] = uState(null);
 
   uEffect(() => { // reset everything when switching transaction kind
-    setFromWh(kind === "INBOUND" ? "" : "WH-BKK");
-    setToWh(kind === "INBOUND" ? "WH-BKK" : (kind === "TRANSFER" ? "WH-CBI" : ""));
+    setFromWh(defaultFromWh());
+    setToWh(defaultToWh());
     setPartner(""); setReason(0); setDocRef(""); setLines([]); setSearch(""); setPosted(null); setOperator("");
+    setTxDate(todayStr()); setRemark("");
   }, [kind]);
 
   const srcWh = kind === "INBOUND" ? null : fromWh;
@@ -62,6 +69,7 @@ function TransactionForm({ kind, lang, onNav }) {
   if (cfg.needs.includes("fromWh") && !fromWh) errors.push(T("Select source warehouse", "เลือกคลังต้นทาง"));
   if (kind === "TRANSFER" && fromWh && fromWh === toWh) errors.push(T("Source and destination must differ", "คลังต้นทางและปลายทางต้องต่างกัน"));
   if (cfg.needs.includes("partner") && !partner) errors.push(T(`Select ${cfg.partyEn.toLowerCase()}`, "เลือกคู่ค้า"));
+  if (!txDate) errors.push(T("Select transaction date", "เลือกวันที่ทำรายการ"));
   if (!lines.length) errors.push(T("Add at least one product line", "เพิ่มรายการสินค้าอย่างน้อย 1 รายการ"));
   lines.forEach((l) => {
     if (l.qty <= 0) errors.push(W.prodById[l.productId].sku + ": " + T("quantity must be > 0", "จำนวนต้องมากกว่า 0"));
@@ -75,6 +83,9 @@ function TransactionForm({ kind, lang, onNav }) {
 
   const submit = () => {
     if (!valid) return;
+    const now = new Date();
+    const [yy, mm, dd] = txDate.split("-").map(Number);
+    const customTs = new Date(yy, mm - 1, dd, now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds()).toISOString();
     const payload = {
       kind, lines: lines.map((l) => ({ productId: l.productId, qty: Number(l.qty) })),
       fromWh: kind === "INBOUND" ? undefined : fromWh,
@@ -83,6 +94,8 @@ function TransactionForm({ kind, lang, onNav }) {
       reason: kind === "DAMAGE" ? W.damageReasons[reason] : undefined,
       docRef: docRef.trim() || undefined,
       operator: operator.trim() || "—",
+      ts: customTs,
+      remark: remark.trim() || undefined,
     };
     post(payload);
     pushToast({
@@ -90,7 +103,7 @@ function TransactionForm({ kind, lang, onNav }) {
       msg: `${lines.length} ${T("lines", "รายการ")} · ${W.fmt(totalQty)} ${T("cartons", "ลัง")}`,
     });
     setPosted({ count: lines.length, qty: totalQty, value: totalValue });
-    setLines([]); setPartner(""); setDocRef(""); setSearch("");
+    setLines([]); setPartner(""); setDocRef(""); setSearch(""); setRemark("");
   };
 
   const filtered = W.products.filter((p) =>
@@ -140,7 +153,16 @@ function TransactionForm({ kind, lang, onNav }) {
               React.createElement("div", { className: "field" },
                 React.createElement("label", null, T("Operator", "ผู้ทำรายการ")),
                 React.createElement("input", { className: "input", value: operator, onChange: (e) => setOperator(e.target.value),
-                  placeholder: T("Enter name…", "กรอกชื่อผู้ทำรายการ…") })))),
+                  placeholder: T("Enter name…", "กรอกชื่อผู้ทำรายการ…") })),
+              React.createElement("div", { className: "field" },
+                React.createElement("label", null, T("Transaction date", "วันที่ทำรายการ")),
+                React.createElement("input", { className: "input", type: "date", value: txDate, max: todayStr(),
+                  onChange: (e) => setTxDate(e.target.value) })),
+              React.createElement("div", { className: "field", style: { gridColumn: "1 / -1" } },
+                React.createElement("label", null, T("Remark / Note", "หมายเหตุ"),
+                  React.createElement("span", { className: "opt" }, T(" · optional", " · ไม่บังคับ"))),
+                React.createElement("textarea", { className: "input", rows: 2, value: remark, onChange: (e) => setRemark(e.target.value),
+                  placeholder: T("Any additional notes…", "หมายเหตุเพิ่มเติม…"), style: { resize: "vertical", fontFamily: "inherit" } })))),
 
           // step 2 — product lines
           React.createElement("div", { className: "card" },
@@ -193,7 +215,9 @@ function TransactionForm({ kind, lang, onNav }) {
               React.createElement(SumRow, { label: T("Transaction", "ประเภท"), value: React.createElement(MoveBadge, { type: kind, lang }) }),
               React.createElement(SumRow, { label: T("Route", "เส้นทาง"), value: React.createElement("span", { className: "mono", style: { fontSize: 12 } },
                 (srcWh ? W.whById[srcWh]?.code : T("External", "ภายนอก")) + "  →  " + (toWh ? W.whById[toWh]?.code : T("External", "ภายนอก"))) }),
+              React.createElement(SumRow, { label: T("Date", "วันที่"), value: React.createElement("span", { className: "mono", style: { fontSize: 12 } }, txDate) }),
               docRef.trim() && React.createElement(SumRow, { label: T("Document ref.", "เลขที่อ้างอิงเอกสาร"), value: React.createElement("span", { className: "mono", style: { fontSize: 12, color: "var(--ink)", fontWeight: 600 } }, docRef.trim()) }),
+              remark.trim() && React.createElement(SumRow, { label: T("Remark", "หมายเหตุ"), value: React.createElement("span", { style: { fontSize: 12, textAlign: "right", maxWidth: 170 } }, remark.trim()) }),
               React.createElement("hr", { className: "divider", style: { margin: "12px 0" } }),
               React.createElement(SumRow, { label: T("Product lines", "จำนวนรายการ"), value: lines.length }),
               React.createElement(SumRow, { label: T("Total cartons", "ลังรวม"), value: React.createElement("b", { className: "mono" }, W.fmt(totalQty)) }),

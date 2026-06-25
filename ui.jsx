@@ -41,6 +41,7 @@ const ICONS = {
   info: "M12 22a10 10 0 100-20 10 10 0 000 20zM12 16v-4M12 8h.01",
   grid: "M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z",
   tag: "M20.6 13.4L13.4 20.6a2 2 0 01-2.8 0l-7.2-7.2A2 2 0 012.8 12V4a2 2 0 012-2h8a2 2 0 011.4.6l7.2 7.2a2 2 0 010 2.8zM7 7h.01",
+  calendar: "M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z",
 };
 
 function Icon({ name, size = 18, sw = 2, className = "", style }) {
@@ -129,7 +130,7 @@ function BarRow({ label, sub, value, max, color = "var(--accent)", caption }) {
 /* ---------- line/area chart (SVG) ---------- */
 function AreaChart({ data, height = 150, keys = [{ k: "inb", color: "var(--accent)" }, { k: "out", color: "var(--neg)" }] }) {
   const W = 760, H = height, pad = { t: 12, r: 8, b: 22, l: 8 };
-  const max = Math.max(...data.flatMap((d) => keys.map((k) => d[k.k]))) * 1.12;
+  const max = (Math.max(...data.flatMap((d) => keys.map((k) => d[k.k])), 0) * 1.12) || 1;
   const x = (i) => pad.l + (i / (data.length - 1)) * (W - pad.l - pad.r);
   const y = (v) => pad.t + (1 - v / max) * (H - pad.t - pad.b);
   const line = (k) => data.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(d[k]).toFixed(1)}`).join(" ");

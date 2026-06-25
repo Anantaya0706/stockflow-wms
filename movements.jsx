@@ -1,6 +1,38 @@
 /* ===================================================================
    StockFlow WMS — Stock Movement (transaction history) + MovementTable
    =================================================================== */
+/* ── CSV export (shared by Stock Movement log + Reports page) ── */
+function csvEscape(v) {
+  const s = String(v == null ? "" : v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+function movementsToCSV(rows, lang) {
+  const T = (en, th) => lang === "th" ? th : en;
+  const W = window.WMS;
+  const headers = [T("Reference", "เลขที่อ้างอิง"), T("Type", "ประเภท"), T("Date", "วันที่"), "SKU",
+    T("Product", "สินค้า"), T("Qty", "จำนวน"), T("From", "จาก"), T("To", "ไป"),
+    T("Party", "คู่ค้า"), T("Reason", "เหตุผล"), T("Remark", "หมายเหตุ"), T("Operator", "ผู้ทำรายการ")];
+  const lines = rows.map((m) => {
+    const p = W.prodById[m.productId] || {};
+    const cells = [
+      m.id, m.type, m.ts.slice(0, 10), p.sku || "",
+      lang === "th" ? (p.nameTh || p.name || "") : (p.name || ""),
+      m.qty, m.fromWh ? (W.whById[m.fromWh]?.code || m.fromWh) : "", m.toWh ? (W.whById[m.toWh]?.code || m.toWh) : "",
+      m.partner || "", m.reason ? (lang === "th" ? m.reason.th : m.reason.en) : "", m.remark || "", m.operator || "",
+    ];
+    return cells.map(csvEscape).join(",");
+  });
+  return [headers.map(csvEscape).join(","), ...lines].join("\n");
+}
+function downloadCSV(filename, csvText) {
+  const blob = new Blob(["﻿" + csvText], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 function WhCell({ id, lang }) {
   if (!id) return React.createElement("span", { style: { color: "var(--ink-soft)" } }, "—");
   const w = window.WMS.whById[id];
@@ -21,6 +53,7 @@ function MovementTable({ rows, lang, compact, onNav }) {
           React.createElement("th", { className: "r" }, T("Qty", "จำนวน")),
           React.createElement("th", { className: "c" }, T("From → To", "จาก → ไป")),
           !compact && React.createElement("th", null, T("Party / Reason", "คู่ค้า / เหตุผล")),
+          !compact && React.createElement("th", null, T("Note", "หมายเหตุ")),
           !compact && React.createElement("th", null, T("Operator", "ผู้ทำรายการ")),
           React.createElement("th", { className: "r" }, T("Time", "เวลา")))),
       React.createElement("tbody", null,
@@ -44,6 +77,7 @@ function MovementTable({ rows, lang, compact, onNav }) {
               (m.fromWh && m.toWh) && React.createElement(Icon, { name: "arrowR", size: 12, style: { color: "var(--ink-soft)" } }),
               React.createElement(WhCell, { id: m.toWh, lang }))),
             !compact && React.createElement("td", null, m.partner ? React.createElement("span", { style: { color: "var(--ink-2)" } }, m.partner) : m.reason ? React.createElement("span", { className: "badge amber" }, lang === "th" ? m.reason.th : m.reason.en) : React.createElement("span", { style: { color: "var(--ink-soft)" } }, "—")),
+            !compact && React.createElement("td", { style: { maxWidth: 180 } }, m.remark ? React.createElement("span", { style: { color: "var(--ink-2)", fontSize: 12.5 } }, m.remark) : React.createElement("span", { style: { color: "var(--ink-soft)" } }, "—")),
             !compact && React.createElement("td", null, React.createElement("span", { style: { color: "var(--ink-2)", fontSize: 12.5 } }, m.operator)),
             React.createElement("td", { className: "r" }, React.createElement("span", { style: { color: "var(--ink-3)", fontSize: 12 } }, timeAgo(m.ts))));
         }))
@@ -58,13 +92,18 @@ function StockMovement({ lang, onNav }) {
   const [type, setType] = uState("ALL");
   const [wh, setWh] = uState("ALL");
   const [q, setQ] = uState("");
+  const [dateFrom, setDateFrom] = uState("");
+  const [dateTo, setDateTo] = uState("");
 
   const filtered = state.movements.filter((m) => {
     if (type !== "ALL" && m.type !== type) return false;
     if (wh !== "ALL" && m.fromWh !== wh && m.toWh !== wh) return false;
+    const day = m.ts.slice(0, 10);
+    if (dateFrom && day < dateFrom) return false;
+    if (dateTo && day > dateTo) return false;
     if (q) {
       const p = W.prodById[m.productId];
-      const hay = (m.id + " " + p.sku + " " + p.name + " " + p.nameTh + " " + (m.partner || "")).toLowerCase();
+      const hay = (m.id + " " + p.sku + " " + p.name + " " + p.nameTh + " " + (m.partner || "") + " " + (m.remark || "")).toLowerCase();
       if (!hay.includes(q.toLowerCase())) return false;
     }
     return true;
@@ -85,7 +124,8 @@ function StockMovement({ lang, onNav }) {
         React.createElement("div", { className: "page-title" }, T("Stock Movement", "ความเคลื่อนไหวสต็อก")),
         React.createElement("div", { className: "page-sub" }, T("Complete audit trail of every inventory transaction", "บันทึกการเคลื่อนไหวสินค้าทั้งหมด"))),
       React.createElement("div", { className: "spacer" }),
-      React.createElement("button", { className: "btn sm" }, React.createElement(Icon, { name: "download", size: 15 }), T("Export CSV", "ส่งออก CSV"))),
+      React.createElement("button", { className: "btn sm", onClick: () => downloadCSV(`movements_${new Date().toISOString().slice(0, 10)}.csv`, movementsToCSV(filtered, lang)) },
+        React.createElement(Icon, { name: "download", size: 15 }), T("Export CSV", "ส่งออก CSV"))),
 
     React.createElement("div", { className: "card" },
       React.createElement("div", { className: "card-head", style: { gap: 12, flexWrap: "wrap" } },
@@ -96,6 +136,13 @@ function StockMovement({ lang, onNav }) {
         React.createElement("select", { className: "select", style: { width: 180 }, value: wh, onChange: (e) => setWh(e.target.value) },
           React.createElement("option", { value: "ALL" }, T("All warehouses", "ทุกคลัง")),
           W.warehouses.map((w) => React.createElement("option", { key: w.id, value: w.id }, w.code + " · " + (lang === "th" ? w.cityTh : w.city)))),
+        React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6 } },
+          React.createElement(Icon, { name: "calendar", size: 14, style: { color: "var(--ink-3)" } }),
+          React.createElement("input", { className: "input", type: "date", style: { width: 130 }, value: dateFrom, max: dateTo || undefined, onChange: (e) => setDateFrom(e.target.value) }),
+          React.createElement("span", { style: { color: "var(--ink-3)", fontSize: 12 } }, "–"),
+          React.createElement("input", { className: "input", type: "date", style: { width: 130 }, value: dateTo, min: dateFrom || undefined, onChange: (e) => setDateTo(e.target.value) }),
+          (dateFrom || dateTo) && React.createElement("button", { className: "x-btn", title: T("Clear dates", "ล้างวันที่"), onClick: () => { setDateFrom(""); setDateTo(""); } },
+            React.createElement(Icon, { name: "x", size: 13 }))),
         React.createElement("div", { className: "searchbox", style: { width: 230 } },
           React.createElement(Icon, { name: "search", size: 15 }),
           React.createElement("input", { placeholder: T("Search ref, SKU, party…", "ค้นหา…"), value: q, onChange: (e) => setQ(e.target.value) }))),
@@ -106,4 +153,4 @@ function StockMovement({ lang, onNav }) {
   );
 }
 
-Object.assign(window, { MovementTable, StockMovement, WhCell });
+Object.assign(window, { MovementTable, StockMovement, WhCell, movementsToCSV, downloadCSV });

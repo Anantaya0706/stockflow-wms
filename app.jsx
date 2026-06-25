@@ -4,7 +4,7 @@
 const { useState: aState } = React;
 
 function App() {
-  const { selectors, state, reset, pushToast } = useWMS();
+  const { selectors, state, reset, pushToast, products, warehouses } = useWMS();
   const W = window.WMS;
   const [view, setView] = aState("dashboard");
   const [productId, setProductId] = aState(null);
@@ -27,13 +27,17 @@ function App() {
     { group: T("Inventory", "คลังสินค้า"), items: [
       { id: "balance", icon: "balance", en: "Inventory Balance", th: "ยอดคงเหลือ" },
       { id: "movement", icon: "activity", en: "Stock Movement", th: "ความเคลื่อนไหว", badge: state.movements.length },
-      { id: "products", icon: "box", en: "Products", th: "สินค้า", badge: 30 },
+      { id: "products", icon: "box", en: "Products", th: "สินค้า", badge: products.length },
+      { id: "warehouses", icon: "warehouse", en: "Warehouses", th: "จัดการคลังสินค้า", badge: warehouses.length },
     ]},
     { group: T("Transactions", "ทำรายการ"), items: [
       { id: "inbound", icon: "inbound", en: "Receiving", th: "รับสินค้า" },
       { id: "outbound", icon: "outbound", en: "Shipping", th: "จัดส่ง" },
       { id: "transfer", icon: "transfer", en: "Transfer", th: "โอนระหว่างคลัง" },
       { id: "damage", icon: "damage", en: "Damaged Goods", th: "สินค้าเสียหาย" },
+    ]},
+    { group: T("Reports", "รายงาน"), items: [
+      { id: "reports", icon: "calendar", en: "Reports", th: "รายงาน" },
     ]},
   ];
 
@@ -43,10 +47,12 @@ function App() {
     movement: [T("Inventory", "คลังสินค้า"), T("Stock Movement", "ความเคลื่อนไหว")],
     products: [T("Inventory", "คลังสินค้า"), T("Products", "สินค้า")],
     product: [T("Inventory", "คลังสินค้า"), T("Products", "สินค้า"), productId],
+    warehouses: [T("Inventory", "คลังสินค้า"), T("Warehouses", "จัดการคลังสินค้า")],
     inbound: [T("Transactions", "ทำรายการ"), T("Receiving", "รับสินค้า")],
     outbound: [T("Transactions", "ทำรายการ"), T("Shipping", "จัดส่ง")],
     transfer: [T("Transactions", "ทำรายการ"), T("Transfer", "โอนระหว่างคลัง")],
     damage: [T("Transactions", "ทำรายการ"), T("Damaged Goods", "สินค้าเสียหาย")],
+    reports: [T("Reports", "รายงาน"), T("Reports", "รายงาน")],
   };
   const crumb = crumbMap[view] || ["", ""];
 
@@ -56,6 +62,8 @@ function App() {
   else if (view === "movement") body = React.createElement(StockMovement, { lang, onNav });
   else if (view === "products") body = React.createElement(Products, { lang, onNav, openScanner: () => setScanner(true) });
   else if (view === "product") body = React.createElement(ProductDetail, { productId, lang, onNav, openScanner: () => setScanner(true) });
+  else if (view === "warehouses") body = React.createElement(Warehouses, { lang, onNav });
+  else if (view === "reports") body = React.createElement(ReportsPage, { lang, onNav });
   else if (["inbound", "outbound", "transfer", "damage"].includes(view))
     body = React.createElement(TransactionForm, { kind: { inbound: "INBOUND", outbound: "OUTBOUND", transfer: "TRANSFER", damage: "DAMAGE" }[view], lang, onNav });
 

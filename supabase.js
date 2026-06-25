@@ -99,7 +99,7 @@ const SBAPI = {
     const rows = await SB.get("movements", {
       order: "ts.desc",
       limit,
-      select: "id,type,product_id,qty,from_wh,to_wh,partner,reason_en,reason_th,doc_ref,operator,status,ts",
+      select: "id,type,product_id,qty,from_wh,to_wh,partner,reason_en,reason_th,doc_ref,operator,status,ts,remark",
     });
     /* แปลง column name ให้ตรงกับ shape ที่ store.jsx ใช้ */
     return rows.map(r => ({
@@ -107,11 +107,12 @@ const SBAPI = {
       fromWh: r.from_wh, toWh: r.to_wh,
       partner: r.partner, reason: r.reason_en ? { en: r.reason_en, th: r.reason_th } : undefined,
       docRef: r.doc_ref, operator: r.operator, status: r.status, ts: r.ts,
+      remark: r.remark || undefined,
     }));
   },
 
   /* โพสต์รายการ (เรียก SQL function ใน Supabase) */
-  async postTransaction({ kind, lines, fromWh, toWh, partner, reason, docRef, operator }) {
+  async postTransaction({ kind, lines, fromWh, toWh, partner, reason, docRef, operator, ts, remark }) {
     const refs = [];
     for (const ln of lines) {
       const ref = await SB.post("post_transaction", {
@@ -125,6 +126,8 @@ const SBAPI = {
         p_reason_th:  reason?.th || null,
         p_doc_ref:    docRef   || null,
         p_operator:   operator || "Admin",
+        p_ts:         ts       || null,
+        p_remark:     remark   || null,
       });
       refs.push(ref);
     }
@@ -150,6 +153,17 @@ const SBAPI = {
   /* ลบสินค้า */
   async deleteProduct(id) {
     return SB.del("products", { id: `eq.${id}` });
+  },
+
+  /* บันทึก / อัปเดตคลังสินค้า (upsert by id) */
+  async saveWarehouse(w) {
+    return SB.upsert("warehouses", w);
+  },
+
+  /* ลบคลังสินค้า — ลบ stock row (qty=0) ของคลังนี้ก่อน แล้วค่อยลบคลัง */
+  async deleteWarehouse(id) {
+    await SB.del("stock", { warehouse_id: `eq.${id}` });
+    return SB.del("warehouses", { id: `eq.${id}` });
   },
 };
 
